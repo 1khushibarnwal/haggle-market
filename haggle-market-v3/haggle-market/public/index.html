@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Haggle Market</title>
+<style>
+:root{--bg:#f3f5fa;--card:#fff;--ink:#14213d;--mut:#5b6478;--acc:#fcbf1e;--blue:#2a5da8;--line:#dce1ee}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.55 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:12px 24px;background:var(--ink);position:sticky;top:0;z-index:5}
+.brand{font:700 22px Georgia,serif;color:var(--acc);text-decoration:none}
+nav{display:flex;align-items:center;gap:16px;color:#fff}
+nav a,nav button{color:#fff;text-decoration:none;background:none;border:0;font:inherit;cursor:pointer;padding:0}
+nav a:hover,nav button:hover{color:var(--acc)}
+main{max-width:1100px;margin:0 auto;padding:24px}
+h1,h2{font-family:Georgia,serif;margin:.2em 0 .6em}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.card img.pic{width:100%;height:160px;object-fit:cover;display:block;background:#dde}
+.pad{padding:12px 14px}
+.price{font-weight:700;color:var(--blue)}
+.muted{color:var(--mut);font-size:13px}
+.btn{background:var(--acc);color:var(--ink);border:0;border-radius:6px;padding:9px 16px;font:600 15px "Segoe UI",sans-serif;cursor:pointer;text-decoration:none;display:inline-block}
+.btn:hover{filter:brightness(.95)}
+.btn.alt{background:#fff;border:1px solid var(--ink)}
+.btn.sm{padding:4px 10px;font-size:13px}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+input,select,textarea{font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:6px;width:100%;background:#fff;color:var(--ink)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:1;min-width:140px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+@media(max-width:760px){.two{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse;background:var(--card)}
+td,th{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;font-size:14px}
+.chat{background:var(--ink);color:#fff;border-radius:8px;padding:14px;margin-top:16px}
+.msgs{max-height:260px;overflow:auto;display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.b{padding:8px 12px;border-radius:12px;max-width:85%}
+.bot{background:#26365c;align-self:flex-start}.me{background:var(--acc);color:var(--ink);align-self:flex-end}
+.chat .muted{color:#aab4cf}
+.badge{font-size:12px;background:var(--acc);color:var(--ink);padding:2px 8px;border-radius:99px;font-weight:600}
+.stat{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+.stat div{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px 16px}
+.stat b{display:block;font-size:20px}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:6px;display:none;z-index:9;max-width:90%}
+.mine{background:var(--acc);color:var(--ink);align-self:flex-end}.theirs{background:#e9edf6;align-self:flex-start}
+</style>
+</head>
+<body>
+<header><a class="brand" href="#/">Haggle Market</a><nav id="nav"></nav></header>
+<main id="app"></main>
+<div id="toast" role="status"></div>
+<script>
+const CATS=['decor','plants','fashion','books','collectibles','stationery','electronics','general'];
+const PERS={grumpy_uncle:'Grumpy Uncle',dramatic_aunty:'Dramatic Aunty',sarcastic_cat:'Sarcastic Cat'};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const inr=n=>'₹'+Number(n).toLocaleString('en-IN');
+const stars=n=>n?'★'.repeat(Math.round(n))+'☆'.repeat(5-Math.round(n))+' '+n:'No reviews yet';
+let token=localStorage.getItem('t'),user=JSON.parse(localStorage.getItem('u')||'null'),cart=JSON.parse(localStorage.getItem('cart')||'[]');
+let q='',cat='',cur=null,hg=null,coupon=null,unread=0,payMode='mock',chatTimer;
+
+async function api(path,o={}){
+  const r=await fetch('/api'+path,{method:o.method||'GET',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:o.body?JSON.stringify(o.body):undefined});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.error||'Request failed');
+  return d;
+}
+function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',3200)}
+const saveCart=()=>{localStorage.setItem('cart',JSON.stringify(cart));renderNav()};
+function saveUser(){localStorage.setItem('u',JSON.stringify(user));if(token)localStorage.setItem('t',token)}
+function logout(){token=null;user=null;cart=[];unread=0;coupon=null;['t','u','cart'].forEach(k=>localStorage.removeItem(k));renderNav();location.hash='#/'}
+function renderNav(){
+  const r=user?.role;
+  $('#nav').innerHTML='<a href="#/">Shop</a>'+(!r||r==='buyer'?`<a href="#/cart">Cart (${cart.length})</a>`:'')
+  +(r==='buyer'?'<a href="#/wishlist">Wishlist</a><a href="#/orders">My orders</a>':'')+(r==='seller'?'<a href="#/sell">My shop</a>':'')+(r==='admin'?'<a href="#/admin">Admin</a>':'')
+  +(user?`<a href="#/chat">Messages</a><a href="#/alerts">Alerts${unread?' ('+unread+')':''}</a><a href="#/account">${esc(user.name)}</a><button onclick="logout()">Log out</button>`:'<a href="#/login">Log in</a>');
+}
+
+async function route(){clearInterval(chatTimer);
+  const [,page,arg]=(location.hash||'#/').slice(1).split('/');
+  try{
+    if(!page)await home();else if(page==='p')await product(arg);else if(page==='cart')cartView();
+    else if(page==='orders')await ordersView();else if(page==='login')loginView();
+    else if(page==='sell')await sellView();else if(page==='wishlist')await wishlistView();else if(page==='alerts')await alertsView();else if(page==='account')await accountView();else if(page==='chat')await chatView(arg);else if(page==='admin')await adminView();else await home();
+  }catch(e){$('#app').innerHTML=`<p>${esc(e.message)}</p>`}
+}
+
+async function home(){
+  const list=await api(`/products?q=${encodeURIComponent(q)}&category=${cat}`);
+  $('#app').innerHTML=`<div class="row" style="margin-bottom:18px"><input id="q" aria-label="Search" placeholder="Search products and press Enter" value="${esc(q)}" onkeydown="if(event.key==='Enter'){q=this.value;home()}">
+  <select aria-label="Category" onchange="cat=this.value;home()"><option value="">All categories</option>${CATS.map(c=>`<option ${c===cat?'selected':''}>${c}</option>`).join('')}</select></div>
+  <div class="grid">${list.map(p=>`<a class="card" href="#/p/${p.id}" style="text-decoration:none;color:inherit"><img class="pic" src="${esc(p.image_url)}" alt=""><div class="pad"><b>${esc(p.title)}</b>
+  <div class="price">${inr(p.price)} ${p.haggle_enabled?'<span class="badge">haggle</span>':''}</div><div class="muted">${esc(p.seller_name)}</div><div class="muted">${stars(p.avg_rating)}</div></div></a>`).join('')||'<p>No products match your search. Try a different word or category.</p>'}</div>`;
+}
+
+async function product(id){
+  hg=null;
+  const [p,revs,wl]=await Promise.all([api('/products/'+id),api('/reviews/'+id),user?.role==='buyer'?api('/wishlist'):[]]);const saved=wl.some(w=>w.id===p.id);
+  cur=p;
+  const buyer=user?.role==='buyer';
+  $('#app').innerHTML=`<div class="two"><img src="${esc(p.image_url)}" alt="" style="width:100%;border-radius:8px"><div>
+  <h1>${esc(p.title)}</h1><div class="price" style="font-size:26px">${inr(p.price)}</div>
+  <p class="muted">Sold by ${esc(p.seller_name)}<br>Category: ${esc(p.category)}<br>${p.stock} in stock<br>${stars(p.avg_rating)} (${p.review_count} reviews)</p><p>${esc(p.description)}</p>
+  ${!user?'<a class="btn" href="#/login">Log in to buy</a>':!buyer?'<p class="muted">Log in as a buyer to purchase.</p>':p.stock<1?'<p>Sold out.</p>':
+  `<div class="row"><button class="btn" onclick="addCart(${p.price},null)">Add to cart</button><button class="btn alt" onclick="toggleWish(${p.id})">${saved?'Saved to wishlist':'Save for later'}</button><button class="btn alt" onclick="startChat(${p.id})">Message the seller</button>${p.haggle_enabled?`<button class="btn alt" onclick="startHaggle()">Haggle with the shopkeeper</button>`:''}</div>`}
+  <div id="haggle"></div></div></div>
+  <h2 style="margin-top:32px">Reviews</h2>
+  ${revs.map(r=>`<p><b>${esc(r.buyer_name)}</b> <span class="muted">${stars(r.rating)}</span><br>${esc(r.comment)}</p>`).join('')||'<p class="muted">No reviews yet.</p>'}
+  ${buyer?`<div class="row"><select id="rate" aria-label="Rating" style="flex:0 0 100px">${[5,4,3,2,1].map(n=>`<option value="${n}">${n} stars</option>`).join('')}</select>
+  <input id="rc" style="flex:3" placeholder="Share your experience (available after delivery)"><button class="btn" onclick="postReview(${p.id})">Post review</button></div>`:''}`;
+}
+
+function addCart(price,hid){
+  cart=cart.filter(i=>i.product_id!==cur.id);
+  cart.push({product_id:cur.id,title:cur.title,image_url:cur.image_url,price,qty:1,haggle_id:hid});
+  saveCart();toast(hid?'Added to cart at your haggled price':'Added to cart');
+}
+async function postReview(id){
+  try{await api('/reviews',{method:'POST',body:{product_id:id,rating:$('#rate').value,comment:$('#rc').value}});toast('Review posted');product(id)}catch(e){toast(e.message)}
+}
+
+async function startHaggle(){
+  try{
+    const r=await api('/haggle/start',{method:'POST',body:{product_id:cur.id}});
+    hg={id:r.haggle_id,persona:r.persona,msgs:[['bot',r.message]],status:'open',counter:null,left:r.rounds_left,agreed:null};drawHaggle();
+  }catch(e){toast(e.message)}
+}
+function drawHaggle(){
+  const h=hg;
+  $('#haggle').innerHTML=`<div class="chat"><b>${PERS[h.persona]} runs this shop</b><div class="msgs">${h.msgs.map(([w,t])=>`<div class="b ${w}">${esc(t)}</div>`).join('')}</div>
+  ${h.status==='open'?`<div class="row"><input id="offer" type="number" min="1" aria-label="Your offer in rupees" placeholder="Your offer in ₹" onkeydown="if(event.key==='Enter')sendOffer()"><button class="btn" onclick="sendOffer()">Make offer</button>
+  ${h.counter?`<button class="btn alt" onclick="acceptCounter()">Accept ${inr(h.counter)}</button>`:''}</div><p class="muted">${h.left} rounds left</p>`
+  :h.status==='accepted'?`<button class="btn" onclick="addCart(${h.agreed},${h.id})">Add to cart at ${inr(h.agreed)}</button>`
+  :'<p class="muted">The shopkeeper walked away. Reload this page to start a new haggle.</p>'}</div>`;
+  const m=$('.msgs');m.scrollTop=m.scrollHeight;
+}
+async function sendOffer(){
+  const v=$('#offer').value;if(!v)return;
+  try{
+    const r=await api(`/haggle/${hg.id}/offer`,{method:'POST',body:{offer:Number(v)}});
+    hg.msgs.push(['me','My offer: '+inr(v)],['bot',r.message]);hg.status=r.status;
+    if(r.counter)hg.counter=r.counter;if(r.rounds_left!==undefined)hg.left=r.rounds_left;if(r.agreed_price)hg.agreed=r.agreed_price;
+    drawHaggle();
+  }catch(e){toast(e.message)}
+}
+async function acceptCounter(){
+  try{
+    const r=await api(`/haggle/${hg.id}/accept`,{method:'POST'});
+    hg.msgs.push(['me','Deal at '+inr(hg.counter)],['bot',r.message]);hg.status='accepted';hg.agreed=r.agreed_price;drawHaggle();
+  }catch(e){toast(e.message)}
+}
+
+function cartView(){
+  const total=cart.reduce((s,i)=>s+i.price*i.qty,0);const disc=coupon?Math.round(total*coupon.percent/100):0;
+  $('#app').innerHTML=`<h1>Your cart</h1>`+(cart.length?`<table>${cart.map((i,k)=>`<tr><td><img src="${esc(i.image_url)}" alt="" width="60" style="border-radius:4px"></td>
+  <td>${esc(i.title)} ${i.haggle_id?'<span class="badge">haggled</span>':''}</td><td>${inr(i.price)}</td>
+  <td>${i.haggle_id?'1':`<input type="number" min="1" value="${i.qty}" aria-label="Quantity" style="width:70px" onchange="cart[${k}].qty=Math.max(1,+this.value||1);saveCart();cartView()">`}</td>
+  <td><button class="btn alt sm" onclick="cart.splice(${k},1);saveCart();cartView()">Remove</button></td></tr>`).join('')}</table>
+  <h2>Total: ${inr(total-disc)} ${disc?`<span class="muted">(coupon saves ${inr(disc)})</span>`:''}</h2><div class="row" style="margin-bottom:12px"><input id="cp" aria-label="Coupon code" placeholder="Coupon code" value="${esc(coupon?.code||'')}"><button class="btn alt" onclick="applyCoupon()">Apply coupon</button></div><textarea id="addr" rows="3" aria-label="Delivery address" placeholder="Delivery address"></textarea>
+  <p class="muted">${payMode==='mock'?'Demo mode: no real payment is taken.':'You will pay securely with Razorpay.'}</p><button class="btn" onclick="checkout()">Pay and place order</button>`:'<p>Your cart is empty. <a href="#/">Find something to haggle for.</a></p>');
+}
+async function checkout(){
+  if(user?.role!=='buyer'){toast('Log in as a buyer to check out');location.hash='#/login';return}
+  try{
+    const r=await api('/payments/create',{method:'POST',body:{address:$('#addr').value,coupon_code:coupon?.code,items:cart.map(i=>({product_id:i.product_id,quantity:i.qty,haggle_id:i.haggle_id}))}});
+    if(r.mode==='mock'){await finishPayment(r.order_id,{});return}
+    await loadRazorpay();
+    new Razorpay({key:r.key_id,amount:r.amount,currency:'INR',name:'Haggle Market',description:'Order #'+r.order_id,order_id:r.razorpay_order_id,
+      prefill:{name:user.name},theme:{color:'#14213d'},handler:resp=>finishPayment(r.order_id,resp),
+      modal:{ondismiss:()=>toast('Payment not completed. Your cart is saved, you can try again.')}}).open();
+  }catch(e){toast(e.message)}
+}
+async function finishPayment(id,resp){
+  try{await api('/payments/verify',{method:'POST',body:{order_id:id,...resp}});cart=[];coupon=null;saveCart();toast(`Payment successful. Order #${id} placed.`);location.hash='#/orders'}catch(e){toast(e.message)}
+}
+const loadRazorpay=()=>window.Razorpay?Promise.resolve():new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='https://checkout.razorpay.com/v1/checkout.js';sc.onload=ok;sc.onerror=()=>no(new Error('Could not load Razorpay. Check your internet connection.'));document.head.appendChild(sc)});
+async function ordersView(){
+  const os=await api('/orders/mine');
+  const label={pending:'Awaiting payment',paid:'Paid',refunded:'Cancelled and refunded',expired:'Expired',cancelled:'Cancelled'};
+  $('#app').innerHTML='<h1>My orders</h1>'+(os.map(o=>`<div class="card pad" style="margin-bottom:14px"><b>Order #${o.id}</b> for ${inr(o.total)} <span class="badge">${label[o.payment_status]||esc(o.payment_status)}</span>
+  <div class="muted">${esc(o.created_at)}<br>Deliver to: ${esc(o.address)}${o.coupon_code?`<br>Coupon ${esc(o.coupon_code)} saved ${inr(o.discount)}`:''}</div>
+  <table>${o.items.map(i=>`<tr><td><a href="#/p/${i.product_id}">${esc(i.title)}</a></td><td>${i.quantity} x ${inr(i.unit_price)}</td><td>${esc(i.status)}</td>
+  <td>${o.payment_status==='paid'&&i.status==='shipped'?`<button class="btn sm" onclick="deliver(${i.id})">Mark as received</button>`:i.status==='delivered'?`<a href="#/p/${i.product_id}">Write a review</a>`:''} <button class="btn alt sm" onclick="startChat(${i.product_id})">Message seller</button></td></tr>`).join('')}</table>
+  ${['pending','paid'].includes(o.payment_status)&&o.items.every(i=>i.status==='placed')?`<p><button class="btn alt sm" onclick="cancelOrder(${o.id})">Cancel order${o.payment_status==='paid'?' and get a refund':''}</button></p>`:''}</div>`).join('')||'<p>No orders yet. Your first haggle is waiting.</p>');
+}
+async function cancelOrder(id){if(!confirm('Cancel this order?'))return;try{const r=await api(`/orders/${id}/cancel`,{method:'POST'});toast(r.message);ordersView()}catch(e){toast(e.message)}}
+async function deliver(id){try{await api(`/orders/items/${id}/deliver`,{method:'PATCH'});ordersView()}catch(e){toast(e.message)}}
+
+function loginView(reg=false){
+  $('#app').innerHTML=`<div style="max-width:380px;margin:auto"><h1>${reg?'Create your account':'Log in'}</h1>
+  ${reg?'<p><input id="nm" aria-label="Name" placeholder="Your name"></p>':''}<p><input id="em" aria-label="Email" placeholder="Email"></p>
+  <p><input id="pw" type="password" aria-label="Password" placeholder="Password (6+ characters)"></p>
+  ${reg?'<p><select id="rl" aria-label="Account type"><option value="buyer">I want to buy</option><option value="seller">I want to sell</option></select></p>':''}
+  <p><button class="btn" onclick="auth(${reg})">${reg?'Sign up':'Log in'}</button> <button class="btn alt" onclick="loginView(${!reg})">${reg?'I have an account':'Create an account'}</button></p>
+  ${reg?'':'<p class="muted">Demo logins (password: password123):<br>buyer@demo.com, riya@demo.com (seller), admin@demo.com</p>'}</div>`;
+}
+async function auth(reg){
+  try{
+    const r=await api(reg?'/auth/register':'/auth/login',{method:'POST',body:{name:$('#nm')?.value,email:$('#em').value,password:$('#pw').value,role:$('#rl')?.value}});
+    token=r.token;user=r.user;saveUser();renderNav();
+    location.hash=user.role==='seller'?'#/sell':user.role==='admin'?'#/admin':'#/';
+  }catch(e){toast(e.message)}
+}
+
+const readFile=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(f)});
+async function sellView(){
+  user=(await api('/auth/me')).user;saveUser();
+  if(!user.approved){$('#app').innerHTML='<h1>My shop</h1><p>Your seller account is waiting for admin approval. You can list products as soon as it is approved.</p>';return}
+  const [mine,orders,plan,an]=await Promise.all([api('/products/mine'),api('/orders/seller'),api('/plans/me'),api('/analytics/seller')]);
+  const earn=orders.reduce((s,i)=>s+i.unit_price*i.quantity-i.commission,0);
+  $('#app').innerHTML=`<h1>My shop</h1><div class="stat"><div><b>${mine.length}</b>listings</div><div><b>${orders.length}</b>items sold</div><div><b>${inr(earn)}</b>your earnings after 10% commission</div></div>
+  ${planCard(plan)}${chart(an)}<h2>List a product</h2><div class="row"><input id="t" aria-label="Title" placeholder="Title"><select id="c" aria-label="Category">${CATS.map(c=>`<option>${c}</option>`).join('')}</select></div>
+  <p><textarea id="d" rows="2" aria-label="Description" placeholder="Description"></textarea></p>
+  <div class="row"><input id="pr" type="number" aria-label="Price" placeholder="Price in ₹"><input id="mp" type="number" aria-label="Secret minimum price" placeholder="Secret minimum price in ₹"><input id="st" type="number" aria-label="Stock" value="1"></div>
+  <p class="row"><input id="im" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Photo"><label><input id="hgc" type="checkbox" checked style="width:auto"> Allow haggling</label></p>
+  <button class="btn" onclick="addProduct()">List product</button>
+  <h2 style="margin-top:28px">My listings</h2><table>${mine.map(p=>`<tr><td>${esc(p.title)}</td><td>${inr(p.price)}</td><td>min ${inr(p.min_price)}</td><td>${p.stock} left</td>
+  <td><button class="btn alt sm" onclick="editProduct(${p.id},${p.price},${p.min_price},${p.stock})">Edit</button> <button class="btn alt sm" onclick="delProduct(${p.id})">Delete</button></td></tr>`).join('')||'<tr><td>No listings yet.</td></tr>'}</table>
+  <h2 style="margin-top:28px">Orders to fulfil <button class="btn alt sm" onclick="exportCsv()">Export CSV</button></h2><table>${orders.map(i=>`<tr><td>${esc(i.title)}</td><td>${i.quantity} x ${inr(i.unit_price)}</td><td>${esc(i.buyer_name)}<br><span class="muted">${esc(i.address)}</span></td><td>${esc(i.status)}</td>
+  <td>${i.status==='placed'?`<button class="btn sm" onclick="ship(${i.id})">Mark as shipped</button>`:''}</td></tr>`).join('')||'<tr><td>No orders yet.</td></tr>'}</table>`;
+}
+async function addProduct(){
+  try{
+    let image_url='';const f=$('#im').files[0];
+    if(f)image_url=(await api('/upload',{method:'POST',body:{data:await readFile(f)}})).url;
+    await api('/products',{method:'POST',body:{title:$('#t').value,description:$('#d').value,category:$('#c').value,price:$('#pr').value,min_price:$('#mp').value,stock:$('#st').value,image_url,haggle_enabled:$('#hgc').checked}});
+    toast('Product listed');sellView();
+  }catch(e){toast(e.message)}
+}
+async function editProduct(id,price,min,stock){
+  const p=prompt('Price in ₹',price);if(p===null)return;const m=prompt('Secret minimum price in ₹',min);if(m===null)return;const s=prompt('Stock',stock);if(s===null)return;
+  try{await api('/products/'+id,{method:'PUT',body:{price:+p,min_price:+m,stock:+s}});toast('Product updated');sellView()}catch(e){toast(e.message)}
+}
+async function delProduct(id){if(!confirm('Delete this listing?'))return;try{await api('/products/'+id,{method:'DELETE'});sellView()}catch(e){toast(e.message)}}
+async function ship(id){try{await api(`/orders/items/${id}/ship`,{method:'PATCH'});sellView()}catch(e){toast(e.message)}}
+
+async function adminView(){
+  const [s,sellers,prods,orders,coupons,emails]=await Promise.all([api('/admin/stats'),api('/admin/sellers'),api('/admin/products'),api('/admin/orders'),api('/admin/coupons'),api('/admin/emails')]);
+  $('#app').innerHTML=`<h1>Admin</h1><div class="stat"><div><b>${s.users}</b>users</div><div><b>${s.products}</b>listings</div><div><b>${s.orders}</b>orders</div><div><b>${inr(s.sales)}</b>total sales</div><div><b>${inr(s.commission)}</b>commission earned</div><div><b>${inr(s.discounts)}</b>coupon discounts given</div><div><b>${inr(s.refunds)}</b>refunded</div></div>
+  <h2>Coupons</h2><div class="row"><input id="cc" aria-label="Coupon code" placeholder="CODE"><input id="cpc" type="number" aria-label="Percent off" placeholder="% off"><input id="cmx" type="number" aria-label="Max uses" placeholder="Max uses (0 = unlimited)"><button class="btn" onclick="addCoupon()">Create coupon</button></div>
+  <table>${coupons.map(c=>`<tr><td>${esc(c.code)}</td><td>${c.percent}% off</td><td>${c.uses}/${c.max_uses||'unlimited'} used</td><td>${c.active?`<button class="btn alt sm" onclick="endCoupon(${c.id})">Deactivate</button>`:'Inactive'}</td></tr>`).join('')}</table>
+  <h2 style="margin-top:28px">Sellers</h2><table>${sellers.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.email)}</td><td>${x.approved?'Approved':`<button class="btn sm" onclick="approve(${x.id})">Approve seller</button>`}</td></tr>`).join('')}</table>
+  <h2 style="margin-top:28px">All listings</h2><table>${prods.map(p=>`<tr><td>${esc(p.title)}</td><td>${esc(p.seller_name)}</td><td>${inr(p.price)}</td><td><button class="btn alt sm" onclick="removeProduct(${p.id})">Remove listing</button></td></tr>`).join('')}</table>
+  <h2 style="margin-top:28px">Email log</h2><p class="muted">Emails go out through SMTP when it is configured in .env. Otherwise they are only logged here.</p>
+  <table>${emails.map(e=>`<tr><td>${esc(e.status)}</td><td>${esc(e.to_email)}</td><td>${esc(e.subject)}</td><td>${esc(e.created_at)}</td></tr>`).join('')||'<tr><td>No emails yet.</td></tr>'}</table>
+  <h2 style="margin-top:28px">Recent orders</h2><table>${orders.map(o=>`<tr><td>#${o.id}</td><td>${esc(o.buyer_name)}</td><td>${inr(o.total)}</td><td>${esc(o.payment_status)}</td><td>${esc(o.created_at)}</td></tr>`).join('')||'<tr><td>No orders yet.</td></tr>'}</table>`;
+}
+async function approve(id){try{await api(`/admin/sellers/${id}/approve`,{method:'POST'});adminView()}catch(e){toast(e.message)}}
+async function removeProduct(id){if(!confirm('Remove this listing from the marketplace?'))return;try{await api('/admin/products/'+id,{method:'DELETE'});adminView()}catch(e){toast(e.message)}}
+
+const planCard=p=>`<div class="card pad" style="margin:16px 0"><b>Plan: ${p.plan==='pro'?'Pro':'Free'}</b> <span class="muted">${p.listings}/${p.limit??'unlimited'} listings, ${p.commission_pct}% commission</span>
+  <p class="muted">${p.plan==='pro'?'Unlimited listings and a lower 5% commission.':'Upgrade to Pro (₹499/month, test mode) for unlimited listings and 5% commission.'}</p>
+  <button class="btn ${p.plan==='pro'?'alt':''} sm" onclick="setPlan('${p.plan==='pro'?'free':'pro'}')">${p.plan==='pro'?'Downgrade to Free':'Upgrade to Pro'}</button></div>`;
+function chart(a){
+  const max=Math.max(1,...a.days.map(d=>d.revenue)),w=560,h=140,bw=w/a.days.length;
+  return `<h2>Earnings, last 14 days</h2><div class="card pad"><svg viewBox="0 0 ${w} ${h+22}" width="100%" role="img" aria-label="Daily earnings for the last 14 days">
+  ${a.days.map((d,i)=>{const bh=Math.round(d.revenue/max*h);return `<rect x="${i*bw+4}" y="${h-bh}" width="${bw-8}" height="${bh}" fill="#2a5da8"><title>${d.date}: ${inr(d.revenue)}</title></rect>`}).join('')}
+  <line x1="0" x2="${w}" y1="${h}" y2="${h}" stroke="#dce1ee"/><text x="0" y="${h+16}" font-size="11" fill="#5b6478">${a.days[0].date}</text><text x="${w}" y="${h+16}" font-size="11" text-anchor="end" fill="#5b6478">${a.days[a.days.length-1].date}</text></svg>
+  <p class="muted">Top products: ${a.top.map(t=>`${esc(t.title)} (${t.units} sold, ${inr(t.revenue)})`).join(', ')||'none yet'}</p></div>`;
+}
+async function setPlan(p){try{await api('/plans/upgrade',{method:'POST',body:{plan:p}});toast(p==='pro'?'You are now on Pro (test mode)':'Moved to the Free plan');sellView()}catch(e){toast(e.message)}}
+async function exportCsv(){
+  const r=await fetch('/api/orders/seller.csv',{headers:{Authorization:'Bearer '+token}});
+  if(!r.ok)return toast('Export failed');
+  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='orders.csv';a.click();
+}
+async function applyCoupon(){
+  const a=$('#addr').value;
+  try{coupon=await api('/coupons/check',{method:'POST',body:{code:$('#cp').value}});toast(`Coupon applied: ${coupon.percent}% off`)}catch(e){coupon=null;toast(e.message)}
+  cartView();$('#addr').value=a;
+}
+async function addCoupon(){try{await api('/admin/coupons',{method:'POST',body:{code:$('#cc').value,percent:$('#cpc').value,max_uses:$('#cmx').value}});toast('Coupon created');adminView()}catch(e){toast(e.message)}}
+async function endCoupon(id){try{await api('/admin/coupons/'+id,{method:'DELETE'});adminView()}catch(e){toast(e.message)}}
+async function wishlistView(){
+  const list=await api('/wishlist');
+  $('#app').innerHTML='<h1>Wishlist</h1>'+(list.length?`<div class="grid">${list.map(p=>`<a class="card" href="#/p/${p.id}" style="text-decoration:none;color:inherit"><img class="pic" src="${esc(p.image_url)}" alt=""><div class="pad"><b>${esc(p.title)}</b><div class="price">${inr(p.price)}</div></div></a>`).join('')}</div>`:'<p>Nothing saved yet. Tap "Save for later" on any product.</p>');
+}
+async function toggleWish(id){try{const r=await api('/wishlist/'+id,{method:'POST'});toast(r.saved?'Saved to your wishlist':'Removed from your wishlist');product(id)}catch(e){toast(e.message)}}
+async function pollAlerts(){if(!user)return;try{unread=(await api('/notifications')).unread;renderNav()}catch{}}
+async function alertsView(){
+  if(!user){location.hash='#/login';return}
+  const r=await api('/notifications');
+  $('#app').innerHTML='<h1>Alerts</h1>'+(r.items.map(n=>`<div class="card pad" style="margin-bottom:10px;${n.is_read?'':'border-left:4px solid var(--acc)'}">${esc(n.message)}<div class="muted">${esc(n.created_at)}</div></div>`).join('')||'<p>No alerts yet. Order updates will appear here.</p>');
+  if(r.unread){await api('/notifications/read-all',{method:'POST'});unread=0;renderNav()}
+}
+async function accountView(){
+  if(!user){location.hash='#/login';return}
+  const me=(await api('/auth/me')).user;
+  $('#app').innerHTML=`<div style="max-width:420px"><h1>Account</h1><p><b>${esc(me.name)}</b><br><span class="muted">Role: ${esc(me.role)}</span></p>
+  <p><label><input type="checkbox" style="width:auto" ${me.email_notifications?'checked':''} onchange="setEmailPref(this.checked)"> Email me about orders and updates</label></p>
+  <h2>Change password</h2><p><input id="cur" type="password" aria-label="Current password" placeholder="Current password"></p><p><input id="np" type="password" aria-label="New password" placeholder="New password (6+ characters)"></p><button class="btn" onclick="changePw()">Update password</button></div>`;
+}
+async function setEmailPref(v){try{await api('/auth/prefs',{method:'POST',body:{email_notifications:v}});toast(v?'Email notifications on':'Email notifications off')}catch(e){toast(e.message)}}
+async function changePw(){try{await api('/auth/password',{method:'POST',body:{current:$('#cur').value,next:$('#np').value}});toast('Password updated');accountView()}catch(e){toast(e.message)}}
+
+async function startChat(pid){try{const r=await api('/chat/start',{method:'POST',body:{product_id:pid}});location.hash='#/chat/'+r.id}catch(e){toast(e.message)}}
+async function chatView(id){
+  if(!user){location.hash='#/login';return}
+  if(!id){
+    const list=await api('/chat');
+    $('#app').innerHTML='<h1>Messages</h1>'+(list.map(c=>`<a class="card pad" href="#/chat/${c.id}" style="display:block;text-decoration:none;color:inherit;margin-bottom:10px"><b>${esc(c.other_name)}</b> <span class="muted">about ${esc(c.product_title)}</span>${c.unread?` <span class="badge">${c.unread} new</span>`:''}<div class="muted">${esc(c.last_message||'No messages yet')}</div></a>`).join('')||'<p>No conversations yet. Open a product and tap "Message the seller".</p>');
+    return;
+  }
+  const d=await api('/chat/'+id);
+  $('#app').innerHTML=`<p><a href="#/chat">All messages</a></p><h1>${esc(d.other_name)}</h1><p class="muted">About <a href="#/p/${d.product_id}">${esc(d.product_title)}</a></p>
+  <div id="thread" class="msgs" style="max-height:380px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px"></div>
+  <div class="row"><input id="msg" aria-label="Message" placeholder="Type a message" maxlength="1000" onkeydown="if(event.key==='Enter')sendMsg(${id})"><button class="btn" style="flex:0 0 auto" onclick="sendMsg(${id})">Send</button></div>`;
+  paintThread(d.messages,true);
+  chatTimer=setInterval(async()=>{try{paintThread((await api('/chat/'+id)).messages)}catch{}},5000);
+}
+function paintThread(ms,force){
+  const t=$('#thread');if(!t)return;
+  const near=force||t.scrollTop+t.clientHeight>=t.scrollHeight-30;
+  t.innerHTML=ms.map(m=>`<div class="b ${m.mine?'mine':'theirs'}">${esc(m.body)}<div class="muted" style="font-size:11px">${esc(m.created_at)}</div></div>`).join('')||'<p class="muted">Say hello to start the conversation.</p>';
+  if(near)t.scrollTop=t.scrollHeight;
+}
+async function sendMsg(id){const i=$('#msg');const b=i.value.trim();if(!b)return;try{await api('/chat/'+id,{method:'POST',body:{body:b}});i.value='';paintThread((await api('/chat/'+id)).messages,true)}catch(e){toast(e.message)}}
+
+window.onhashchange=()=>{route();pollAlerts()};setInterval(pollAlerts,30000);
+(async()=>{
+  if(token){try{user=(await api('/auth/me')).user;saveUser()}catch{token=null;user=null;localStorage.removeItem('t');localStorage.removeItem('u')}}
+  api('/payments/config').then(r=>payMode=r.mode).catch(()=>{});renderNav();route();pollAlerts();
+})();
+</script>
+</body>
+</html>
