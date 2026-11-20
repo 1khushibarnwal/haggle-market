@@ -1,2 +1,2 @@
 # Haggle-Market
-A basic e-commerce project.
+A basic E-Commerce project.
