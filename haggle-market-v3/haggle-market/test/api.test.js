@@ -1,4 +1,4 @@
-// Run with: node --test test/api.test.js
+// Run with: npm test
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -101,14 +101,79 @@ test('product list is public and returns an array', async () => {
   assert.ok(Array.isArray(r.body));
 });
 
-// Known bugs from the audit (roadmap item 2). They run, but a failure does not fail the suite.
-// When we fix each one, we delete its `todo` line so it becomes a normal, enforced test.
-test('registration with a non-text name returns 400', { todo: 'returns 500 today' }, async () => {
+// ---- Input validation (fixed in src/routes/auth.js) ----
+
+test('registration trims the name', async () => {
+  const r = await api('POST', '/api/auth/register', { name: '  Ann  ', email: 'ann@example.com', password: 'secret1' });
+  assert.equal(r.status, 201);
+  assert.equal(r.body.user.name, 'Ann');
+});
+
+test('registration rejects a name made only of spaces', async () => {
+  const r = await api('POST', '/api/auth/register', { name: '   ', email: 'blank@example.com', password: 'secret1' });
+  assert.equal(r.status, 400);
+});
+
+test('registration with a non-text name returns 400', async () => {
   const r = await api('POST', '/api/auth/register', { name: 5, email: 'num@example.com', password: 'secret1' });
   assert.equal(r.status, 400);
 });
 
-test('login with a non-text email returns 400 or 401', { todo: 'returns 500 today' }, async () => {
+test('registration with a non-text email returns 400', async () => {
+  const r = await api('POST', '/api/auth/register', { name: 'List Email', email: ['list@example.com'], password: 'secret1' });
+  assert.equal(r.status, 400);
+});
+
+test('registration enforces the 72-character password limit', async () => {
+  const tooLong = await api('POST', '/api/auth/register', { name: 'Long', email: 'long1@example.com', password: 'a'.repeat(73) });
+  assert.equal(tooLong.status, 400);
+  const maxOk = await api('POST', '/api/auth/register', { name: 'Long', email: 'long2@example.com', password: 'a'.repeat(72) });
+  assert.equal(maxOk.status, 201);
+});
+
+test('login with a non-text email returns 401', async () => {
   const r = await api('POST', '/api/auth/login', { email: 5, password: 'secret1' });
-  assert.ok([400, 401].includes(r.status), `got ${r.status}`);
+  assert.equal(r.status, 401);
+});
+
+test('login with a non-text password returns 401', async () => {
+  const r = await api('POST', '/api/auth/login', { email: 'test@example.com', password: {} });
+  assert.equal(r.status, 401);
+});
+
+test('login with an empty body returns 401', async () => {
+  const r = await api('POST', '/api/auth/login', {});
+  assert.equal(r.status, 401);
+});
+
+// ---- Changing a password ----
+
+test('password change: bad input is rejected, a valid change works', async () => {
+  const login = await api('POST', '/api/auth/login', { email: 'ann@example.com', password: 'secret1' });
+  const token = login.body.token;
+
+  const wrongCurrent = await api('POST', '/api/auth/password', { current: 'nope-nope', next: 'newpass1' }, token);
+  assert.equal(wrongCurrent.status, 400);
+
+  const numericCurrent = await api('POST', '/api/auth/password', { current: 5, next: 'newpass1' }, token);
+  assert.equal(numericCurrent.status, 400);
+
+  const numericNext = await api('POST', '/api/auth/password', { current: 'secret1', next: 123456 }, token);
+  assert.equal(numericNext.status, 400);
+
+  const shortNext = await api('POST', '/api/auth/password', { current: 'secret1', next: '123' }, token);
+  assert.equal(shortNext.status, 400);
+
+  const ok = await api('POST', '/api/auth/password', { current: 'secret1', next: 'newpass1' }, token);
+  assert.equal(ok.status, 200);
+
+  const oldPw = await api('POST', '/api/auth/login', { email: 'ann@example.com', password: 'secret1' });
+  assert.equal(oldPw.status, 401);
+  const newPw = await api('POST', '/api/auth/login', { email: 'ann@example.com', password: 'newpass1' });
+  assert.equal(newPw.status, 200);
+});
+
+test('password change requires a token', async () => {
+  const r = await api('POST', '/api/auth/password', { current: 'secret1', next: 'newpass1' });
+  assert.equal(r.status, 401);
 });
