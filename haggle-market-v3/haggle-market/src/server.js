@@ -11,6 +11,9 @@ if (!process.env.JWT_SECRET) {
 }
 require('./db'); // creates tables on startup
 
+const payments = require('./services/payments');
+const { expireUnpaid } = require('./services/orderService');
+
 const app = express();
 app.use(helmet({ contentSecurityPolicy: false })); // security headers
 app.use(cors());
@@ -38,7 +41,6 @@ app.use('/api/analytics', require('./routes/analytics'));
 app.use('/api/coupons', require('./routes/coupons'));
 app.use('/api/payments', limiter(100), require('./routes/payments'));
 app.use('/api/chat', limiter(300), require('./routes/chat'));
-setInterval(require('./services/orderService').expireUnpaid, 60 * 1000); // release abandoned checkouts
 app.use('/api', (req, res) => res.status(404).json({ error: 'Route not found' }));
 
 app.use((err, req, res, next) => {
@@ -47,5 +49,19 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Something went wrong on the server' });
 });
 
-const port = process.env.PORT || 4000;
-app.listen(port, () => console.log(`Haggle Market running at http://localhost:${port}`));
+// Start listening only when this file is run directly (npm start / npm run dev).
+// When a test does require('./server'), it gets the app without a port or background timer.
+if (require.main === module) {
+  setInterval(expireUnpaid, 60 * 1000); // release abandoned checkouts
+  const port = process.env.PORT || 4000;
+  app.listen(port, () => {
+    console.log(`Haggle Market running at http://localhost:${port}`);
+    if (payments.mode() === 'mock') {
+      console.warn('Payments: DEMO mode (no RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET in .env). Orders are marked paid instantly and no money moves. Do not deploy like this.');
+    } else {
+      console.log('Payments: Razorpay');
+    }
+  });
+}
+
+module.exports = app;

@@ -4,46 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Haggle Market</title>
-<style>
-:root{--bg:#f3f5fa;--card:#fff;--ink:#14213d;--mut:#5b6478;--acc:#fcbf1e;--blue:#2a5da8;--line:#dce1ee}
-*{box-sizing:border-box}
-body{margin:0;font:15px/1.55 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
-header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:12px 24px;background:var(--ink);position:sticky;top:0;z-index:5}
-.brand{font:700 22px Georgia,serif;color:var(--acc);text-decoration:none}
-nav{display:flex;align-items:center;gap:16px;color:#fff}
-nav a,nav button{color:#fff;text-decoration:none;background:none;border:0;font:inherit;cursor:pointer;padding:0}
-nav a:hover,nav button:hover{color:var(--acc)}
-main{max-width:1100px;margin:0 auto;padding:24px}
-h1,h2{font-family:Georgia,serif;margin:.2em 0 .6em}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:6px;overflow:hidden}
-.card img.pic{width:100%;height:160px;object-fit:cover;display:block;background:#dde}
-.pad{padding:12px 14px}
-.price{font-weight:700;color:var(--blue)}
-.muted{color:var(--mut);font-size:13px}
-.btn{background:var(--acc);color:var(--ink);border:0;border-radius:6px;padding:9px 16px;font:600 15px "Segoe UI",sans-serif;cursor:pointer;text-decoration:none;display:inline-block}
-.btn:hover{filter:brightness(.95)}
-.btn.alt{background:#fff;border:1px solid var(--ink)}
-.btn.sm{padding:4px 10px;font-size:13px}
-:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
-input,select,textarea{font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:6px;width:100%;background:#fff;color:var(--ink)}
-.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:1;min-width:140px}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:28px}
-@media(max-width:760px){.two{grid-template-columns:1fr}}
-table{width:100%;border-collapse:collapse;background:var(--card)}
-td,th{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;font-size:14px}
-.chat{background:var(--ink);color:#fff;border-radius:8px;padding:14px;margin-top:16px}
-.msgs{max-height:260px;overflow:auto;display:flex;flex-direction:column;gap:8px;margin:10px 0}
-.b{padding:8px 12px;border-radius:12px;max-width:85%}
-.bot{background:#26365c;align-self:flex-start}.me{background:var(--acc);color:var(--ink);align-self:flex-end}
-.chat .muted{color:#aab4cf}
-.badge{font-size:12px;background:var(--acc);color:var(--ink);padding:2px 8px;border-radius:99px;font-weight:600}
-.stat{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:18px}
-.stat div{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px 16px}
-.stat b{display:block;font-size:20px}
-#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:6px;display:none;z-index:9;max-width:90%}
-.mine{background:var(--acc);color:var(--ink);align-self:flex-end}.theirs{background:#e9edf6;align-self:flex-start}
-</style>
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header><a class="brand" href="#/">Haggle Market</a><nav id="nav"></nav></header>
@@ -87,9 +48,9 @@ async function route(){clearInterval(chatTimer);
 
 async function home(){
   const list=await api(`/products?q=${encodeURIComponent(q)}&category=${cat}`);
-  $('#app').innerHTML=`<div class="row" style="margin-bottom:18px"><input id="q" aria-label="Search" placeholder="Search products and press Enter" value="${esc(q)}" onkeydown="if(event.key==='Enter'){q=this.value;home()}">
+  $('#app').innerHTML=`${!q&&!cat?`<section class="hero"><h1>Don't pay the sticker price.</h1><p>Chat with the seller's AI shopkeeper and haggle your way to a better deal on handmade, second-hand and local finds.</p><div class="steps"><span><b>1</b> Pick an item</span><span><b>2</b> Haggle it down</span><span><b>3</b> Pay securely</span></div></section>`:''}<div class="row" style="margin-bottom:18px"><input id="q" aria-label="Search" placeholder="Search products and press Enter" value="${esc(q)}" onkeydown="if(event.key==='Enter'){q=this.value;home()}">
   <select aria-label="Category" onchange="cat=this.value;home()"><option value="">All categories</option>${CATS.map(c=>`<option ${c===cat?'selected':''}>${c}</option>`).join('')}</select></div>
-  <div class="grid">${list.map(p=>`<a class="card" href="#/p/${p.id}" style="text-decoration:none;color:inherit"><img class="pic" src="${esc(p.image_url)}" alt=""><div class="pad"><b>${esc(p.title)}</b>
+  <div class="grid">${list.map(p=>`<a class="card" href="#/p/${p.id}" style="text-decoration:none;color:inherit"><img class="pic" src="${esc(p.image_url)}" alt="" loading="lazy"><div class="pad"><b>${esc(p.title)}</b>
   <div class="price">${inr(p.price)} ${p.haggle_enabled?'<span class="badge">haggle</span>':''}</div><div class="muted">${esc(p.seller_name)}</div><div class="muted">${stars(p.avg_rating)}</div></div></a>`).join('')||'<p>No products match your search. Try a different word or category.</p>'}</div>`;
 }
 
@@ -273,7 +234,7 @@ async function addCoupon(){try{await api('/admin/coupons',{method:'POST',body:{c
 async function endCoupon(id){try{await api('/admin/coupons/'+id,{method:'DELETE'});adminView()}catch(e){toast(e.message)}}
 async function wishlistView(){
   const list=await api('/wishlist');
-  $('#app').innerHTML='<h1>Wishlist</h1>'+(list.length?`<div class="grid">${list.map(p=>`<a class="card" href="#/p/${p.id}" style="text-decoration:none;color:inherit"><img class="pic" src="${esc(p.image_url)}" alt=""><div class="pad"><b>${esc(p.title)}</b><div class="price">${inr(p.price)}</div></div></a>`).join('')}</div>`:'<p>Nothing saved yet. Tap "Save for later" on any product.</p>');
+  $('#app').innerHTML='<h1>Wishlist</h1>'+(list.length?`<div class="grid">${list.map(p=>`<a class="card" href="#/p/${p.id}" style="text-decoration:none;color:inherit"><img class="pic" src="${esc(p.image_url)}" alt="" loading="lazy"><div class="pad"><b>${esc(p.title)}</b><div class="price">${inr(p.price)}</div></div></a>`).join('')}</div>`:'<p>Nothing saved yet. Tap "Save for later" on any product.</p>');
 }
 async function toggleWish(id){try{const r=await api('/wishlist/'+id,{method:'POST'});toast(r.saved?'Saved to your wishlist':'Removed from your wishlist');product(id)}catch(e){toast(e.message)}}
 async function pollAlerts(){if(!user)return;try{unread=(await api('/notifications')).unread;renderNav()}catch{}}
