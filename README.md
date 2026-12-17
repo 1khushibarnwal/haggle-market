@@ -2,8 +2,6 @@
 
 An online marketplace where **buyers haggle with an AI shopkeeper**. Sellers set a secret minimum price for every product, and the **server** decides every price. The AI only does the talking.
 
-> The code repository is still named `haggle-market`.
-
 ## How haggling works
 
 1. A buyer opens a product and starts a haggle. One of three shopkeeper personas (a grumpy uncle, a dramatic aunty or a sarcastic cat) greets them.
