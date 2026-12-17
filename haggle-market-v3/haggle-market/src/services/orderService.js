@@ -2,6 +2,9 @@ const db = require('../db');
 const { PLANS } = require('../config');
 const notify = require('./notify');
 
+// A haggled deal can only be turned into an order within this many hours of the haggle starting.
+const DEAL_VALID_HOURS = 24;
+
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
@@ -17,9 +20,16 @@ const placeOrder = db.transaction((buyerId, items, address, method, couponCode) 
     if (p.stock < qty) throw new HttpError(400, `Not enough stock for "${p.title}"`);
     let unitPrice = p.price, haggleId = null;
     if (it.haggle_id) {
-      const h = db.prepare('SELECT * FROM haggles WHERE id = ?').get(it.haggle_id);
+      const h = db.prepare("SELECT *, created_at < datetime('now', ?) AS expired FROM haggles WHERE id = ?")
+        .get(`-${DEAL_VALID_HOURS} hours`, it.haggle_id);
       if (!(h && h.status === 'accepted' && h.buyer_id === buyerId && h.product_id === p.id && qty === 1)) {
         throw new HttpError(400, `The haggled deal for "${p.title}" is invalid or already used`);
+      }
+      if (h.expired) {
+        throw new HttpError(400, `Your haggled deal for "${p.title}" has expired. Please haggle again.`);
+      }
+      if (h.agreed_price < p.min_price) { // the seller raised their lowest price after the deal was struck
+        throw new HttpError(400, `The seller has changed the price of "${p.title}", so your haggled deal is no longer valid. Please haggle again.`);
       }
       unitPrice = h.agreed_price;
       haggleId = h.id;
